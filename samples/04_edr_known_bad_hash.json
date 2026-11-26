@@ -1,0 +1,27 @@
+{
+  "alert_id": "ALR-1004",
+  "rule_name": "Known malicious file detected and quarantined",
+  "timestamp": "2026-11-19T16:08:20Z",
+  "source": "edr / malware protection",
+  "severity_hint": "high",
+  "host": {
+    "hostname": "HR-LT-117",
+    "ip": "10.10.12.117",
+    "os": "Windows 11 Enterprise"
+  },
+  "user": "CORP\\s.patel",
+  "description": "EDR matched a file written to the Downloads folder against a known malware signature and quarantined it before execution.",
+  "file": {
+    "name": "InvoiceViewer_Setup.exe",
+    "path": "C:\\Users\\s.patel\\Downloads\\InvoiceViewer_Setup.exe",
+    "sha256": "b23dd95c4540fee68ffdd105694dbc4015dbc0df8d54d6c766e79036402d7d7e",
+    "size_bytes": 1843200,
+    "signed": false
+  },
+  "edr_action": "quarantined",
+  "execution_observed": false,
+  "download_origin": {
+    "url": "https://files.invoice-portal.example.org/download/InvoiceViewer_Setup.exe",
+    "referrer": "webmail"
+  }
+}

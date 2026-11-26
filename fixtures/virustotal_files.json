@@ -1,0 +1,29 @@
+{
+  "_comment": "Canned VirusTotal v3 GET /files/{sha256} responses (trimmed). Hashes are SHA-256 digests of made-up strings, not real samples.",
+  "b23dd95c4540fee68ffdd105694dbc4015dbc0df8d54d6c766e79036402d7d7e": {
+    "data": {
+      "id": "b23dd95c4540fee68ffdd105694dbc4015dbc0df8d54d6c766e79036402d7d7e",
+      "type": "file",
+      "attributes": {
+        "last_analysis_stats": {"malicious": 52, "suspicious": 0, "undetected": 18, "harmless": 0, "timeout": 2},
+        "reputation": -84,
+        "meaningful_name": "InvoiceViewer_Setup.exe",
+        "type_description": "Win32 EXE",
+        "popular_threat_classification": {"suggested_threat_label": "trojan.examplestealer/infostealer"}
+      }
+    }
+  },
+  "f960f20f179e1958c5b9c8ef907013f9c043c4beb3e06d22c47e516a65ece8f2": {
+    "data": {
+      "id": "f960f20f179e1958c5b9c8ef907013f9c043c4beb3e06d22c47e516a65ece8f2",
+      "type": "file",
+      "attributes": {
+        "last_analysis_stats": {"malicious": 31, "suspicious": 2, "undetected": 29, "harmless": 0, "timeout": 0},
+        "reputation": -40,
+        "meaningful_name": "Q4_Remittance_Advice.docm",
+        "type_description": "Office Open XML Document (macro-enabled)",
+        "popular_threat_classification": {"suggested_threat_label": "trojan.exampledropper/downloader"}
+      }
+    }
+  }
+}

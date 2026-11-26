@@ -1,0 +1,40 @@
+{
+  "alert_id": "ALR-1006",
+  "rule_name": "User clicked link to newly registered lookalike domain",
+  "timestamp": "2026-11-20T10:22:13Z",
+  "source": "secure-web-gateway / proxy logs",
+  "severity_hint": "high",
+  "user": "m.okafor@example.com",
+  "host": {
+    "hostname": "OPS-WS-019",
+    "ip": "10.10.9.19"
+  },
+  "description": "User opened a link from an email that imitates the company's single sign-on page, then submitted a POST to the same domain.",
+  "email": {
+    "from": "it-servicedesk@examp1e-sso.test",
+    "subject": "Action required: your password expires today",
+    "received": "2026-11-20T10:19:47Z"
+  },
+  "proxy_events": [
+    {
+      "time": "2026-11-20T10:21:58Z",
+      "method": "GET",
+      "url": "https://login.examp1e-sso.test/adfs/ls/?client-request-id=8c1f",
+      "dest_ip": "198.51.100.88",
+      "status": 200,
+      "category": "Newly registered domain"
+    },
+    {
+      "time": "2026-11-20T10:22:13Z",
+      "method": "POST",
+      "url": "https://login.examp1e-sso.test/adfs/ls/auth.php",
+      "dest_ip": "198.51.100.88",
+      "status": 302,
+      "bytes_out": 412
+    }
+  ],
+  "context": {
+    "legitimate_sso_domain": "login.example.com",
+    "domain_age_days": 2
+  }
+}

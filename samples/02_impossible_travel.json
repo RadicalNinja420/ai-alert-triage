@@ -1,0 +1,34 @@
+{
+  "alert_id": "ALR-1002",
+  "rule_name": "Impossible travel: sign-ins from distant locations",
+  "timestamp": "2026-11-18T14:42:09Z",
+  "source": "identity-provider / sign-in logs",
+  "severity_hint": "medium",
+  "user": "j.rivera@example.com",
+  "description": "Two successful sign-ins for the same account 38 minutes apart from locations about 6,300 km apart. Both sign-ins passed MFA.",
+  "events": [
+    {
+      "time": "2026-11-18T14:04:51Z",
+      "event": "sign-in success",
+      "src_ip": "198.51.100.23",
+      "geo": "Toronto, CA",
+      "device": "Managed laptop LT-0731 (compliant)",
+      "app": "Mail",
+      "mfa": "push approved"
+    },
+    {
+      "time": "2026-11-18T14:42:09Z",
+      "event": "sign-in success",
+      "src_ip": "203.0.113.77",
+      "geo": "Frankfurt, DE",
+      "device": "Unknown (unmanaged, Chrome on Windows)",
+      "app": "File sharing portal",
+      "mfa": "push approved"
+    }
+  ],
+  "context": {
+    "user_department": "Sales",
+    "user_travel_status": "unknown",
+    "corporate_vpn_egress": ["198.51.100.0/27"]
+  }
+}

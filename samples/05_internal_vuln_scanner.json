@@ -1,0 +1,25 @@
+{
+  "alert_id": "ALR-1005",
+  "rule_name": "Horizontal port scan detected",
+  "timestamp": "2026-11-20T01:00:44Z",
+  "source": "network-ids / flow analytics",
+  "severity_hint": "medium",
+  "description": "One internal source connected to 1,024 distinct ports across 254 hosts in the 10.10.5.0/24 subnet within 15 minutes.",
+  "src": {
+    "ip": "10.10.0.50",
+    "hostname": "vulnscan-01.example.com"
+  },
+  "dest_subnet": "10.10.5.0/24",
+  "distinct_ports": 1024,
+  "distinct_hosts": 254,
+  "window_minutes": 15,
+  "context": {
+    "asset_inventory": {
+      "hostname": "vulnscan-01.example.com",
+      "role": "Approved vulnerability scanner",
+      "owner": "Security Engineering",
+      "scan_schedule": "Weekly, Thursday 01:00-03:00 UTC"
+    },
+    "change_ticket": "CHG-2026-1042 (approved weekly authenticated scan of 10.10.5.0/24)"
+  }
+}

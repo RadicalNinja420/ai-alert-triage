@@ -1,0 +1,93 @@
+{
+  "_comment": "Canned AbuseIPDB GET /api/v2/check responses (same shape as the live API). All IPs are RFC 5737 documentation addresses; ISPs are fictional.",
+  "203.0.113.45": {
+    "data": {
+      "ipAddress": "203.0.113.45",
+      "isPublic": true,
+      "ipVersion": 4,
+      "isWhitelisted": false,
+      "abuseConfidenceScore": 100,
+      "countryCode": "NL",
+      "usageType": "Data Center/Web Hosting/Transit",
+      "isp": "Example Bulletproof Hosting B.V.",
+      "domain": "bph.example.net",
+      "hostnames": [],
+      "isTor": false,
+      "totalReports": 2381,
+      "numDistinctUsers": 412,
+      "lastReportedAt": "2026-11-21T23:10:02+00:00"
+    }
+  },
+  "198.51.100.23": {
+    "data": {
+      "ipAddress": "198.51.100.23",
+      "isPublic": true,
+      "ipVersion": 4,
+      "isWhitelisted": true,
+      "abuseConfidenceScore": 0,
+      "countryCode": "CA",
+      "usageType": "Commercial",
+      "isp": "Example Corp (corporate VPN egress)",
+      "domain": "example.com",
+      "hostnames": ["vpn-egress-1.example.com"],
+      "isTor": false,
+      "totalReports": 0,
+      "numDistinctUsers": 0,
+      "lastReportedAt": null
+    }
+  },
+  "203.0.113.77": {
+    "data": {
+      "ipAddress": "203.0.113.77",
+      "isPublic": true,
+      "ipVersion": 4,
+      "isWhitelisted": false,
+      "abuseConfidenceScore": 18,
+      "countryCode": "DE",
+      "usageType": "Data Center/Web Hosting/Transit",
+      "isp": "Example Cloud VPS GmbH",
+      "domain": "vps.example.org",
+      "hostnames": [],
+      "isTor": false,
+      "totalReports": 7,
+      "numDistinctUsers": 4,
+      "lastReportedAt": "2026-11-02T08:44:19+00:00"
+    }
+  },
+  "192.0.2.144": {
+    "data": {
+      "ipAddress": "192.0.2.144",
+      "isPublic": true,
+      "ipVersion": 4,
+      "isWhitelisted": false,
+      "abuseConfidenceScore": 87,
+      "countryCode": "RU",
+      "usageType": "Data Center/Web Hosting/Transit",
+      "isp": "Example Offshore Hosting LLC",
+      "domain": "offshore.example.net",
+      "hostnames": ["cdn-update.example.net"],
+      "isTor": false,
+      "totalReports": 164,
+      "numDistinctUsers": 58,
+      "lastReportedAt": "2026-11-19T11:02:45+00:00"
+    }
+  },
+  "198.51.100.88": {
+    "data": {
+      "ipAddress": "198.51.100.88",
+      "isPublic": true,
+      "ipVersion": 4,
+      "isWhitelisted": false,
+      "abuseConfidenceScore": 64,
+      "countryCode": "US",
+      "usageType": "Data Center/Web Hosting/Transit",
+      "isp": "Example Shared Hosting Inc.",
+      "domain": "sharedhost.example.com",
+      "hostnames": ["login.examp1e-sso.test"],
+      "isTor": false,
+      "totalReports": 39,
+      "numDistinctUsers": 21,
+      "lastReportedAt": "2026-11-20T13:37:00+00:00"
+    }
+  }
+}

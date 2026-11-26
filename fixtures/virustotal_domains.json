@@ -1,0 +1,47 @@
+{
+  "_comment": "Canned VirusTotal v3 GET /domains/{domain} responses (trimmed to the fields we use). Domains are reserved example/.test names.",
+  "cdn-update.example.net": {
+    "data": {
+      "id": "cdn-update.example.net",
+      "type": "domain",
+      "attributes": {
+        "last_analysis_stats": {"malicious": 14, "suspicious": 3, "undetected": 21, "harmless": 55, "timeout": 0},
+        "reputation": -62,
+        "categories": {"VendorA": "malware", "VendorB": "command and control"}
+      }
+    }
+  },
+  "login.examp1e-sso.test": {
+    "data": {
+      "id": "login.examp1e-sso.test",
+      "type": "domain",
+      "attributes": {
+        "last_analysis_stats": {"malicious": 9, "suspicious": 4, "undetected": 24, "harmless": 56, "timeout": 0},
+        "reputation": -18,
+        "categories": {"VendorA": "phishing", "VendorC": "newly registered websites"}
+      }
+    }
+  },
+  "examp1e-sso.test": {
+    "data": {
+      "id": "examp1e-sso.test",
+      "type": "domain",
+      "attributes": {
+        "last_analysis_stats": {"malicious": 8, "suspicious": 4, "undetected": 25, "harmless": 56, "timeout": 0},
+        "reputation": -15,
+        "categories": {"VendorA": "phishing"}
+      }
+    }
+  },
+  "files.invoice-portal.example.org": {
+    "data": {
+      "id": "files.invoice-portal.example.org",
+      "type": "domain",
+      "attributes": {
+        "last_analysis_stats": {"malicious": 5, "suspicious": 2, "undetected": 30, "harmless": 56, "timeout": 0},
+        "reputation": -7,
+        "categories": {"VendorB": "malware distribution"}
+      }
+    }
+  }
+}
