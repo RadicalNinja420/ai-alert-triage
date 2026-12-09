@@ -4,7 +4,7 @@
 !.env.example
 
 # Local state (enrichment cache, run log, audit log)
-data/
+/data/
 *.db
 *.sqlite3
 
