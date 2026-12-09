@@ -191,13 +191,7 @@ class EnrichmentService:
             return self._error(tool, value, "invalid_input", "Indicator too short.", source)
         pattern = re.compile(rf"(?<![\w.@-]){re.escape(value)}(?![\w-])", re.IGNORECASE)
         matches: list[RelatedAlert] = []
-        for path in sorted(self.settings.samples_dir.glob("*.json")):
-            if path.name == "labels.json":
-                continue
-            try:
-                alert = Alert.model_validate_json(path.read_text(encoding="utf-8"))
-            except (ValueError, OSError):
-                continue
+        for alert in self._alert_store():
             if alert.alert_id == exclude_alert_id:
                 continue
             if pattern.search(json.dumps(alert.raw(), ensure_ascii=False)):
@@ -209,6 +203,24 @@ class EnrichmentService:
                     )
                 )
         return RelatedAlerts(source=source, indicator=value, matches=matches[:10])
+
+    def _alert_store(self) -> list[Alert]:
+        """Sample alert files plus alerts pasted into the web inbox (deduplicated by ID)."""
+        alerts: dict[str, Alert] = {}
+        for path in sorted(self.settings.samples_dir.glob("*.json")):
+            if path.name == "labels.json":
+                continue
+            try:
+                alert = Alert.model_validate_json(path.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            alerts.setdefault(alert.alert_id, alert)
+        for row in self.store.list_alerts():
+            try:
+                alerts.setdefault(row["alert_id"], Alert.model_validate(row["alert"]))
+            except ValueError:
+                continue
+        return sorted(alerts.values(), key=lambda a: a.alert_id)
 
     def enrich(self, ioc: IOC) -> list[ToolResult]:
         """Deterministically enrich one extracted IOC (respects ``ioc.external``)."""

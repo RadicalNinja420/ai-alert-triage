@@ -1,0 +1,48 @@
+# docker compose up --build   ->  http://127.0.0.1:8000
+#
+# Everything stays on this machine: both ports are published to 127.0.0.1 only,
+# and the app has no login. Set TRIAGE_MODEL to a bigger model if you have the RAM.
+services:
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # One-shot: download the model into the shared volume, then exit.
+  model:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama", "pull", "${TRIAGE_MODEL:-qwen3:1.7b}"]
+    restart: "no"
+
+  app:
+    build: .
+    depends_on:
+      model:
+        condition: service_completed_successfully
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      TRIAGE_MODEL: ${TRIAGE_MODEL:-qwen3:1.7b}
+      TRIAGE_DB_PATH: /app/data/triage.db
+      # Leave empty for mock enrichment; set in a local .env to enable live lookups.
+      ABUSEIPDB_API_KEY: ${ABUSEIPDB_API_KEY:-}
+      VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
+    volumes:
+      - data:/app/data
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  ollama:
+  data:

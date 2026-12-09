@@ -1,23 +1,34 @@
 # AI Alert Triage Agent
 
+[![CI](https://github.com/RadicalNinja420/ai-alert-triage/actions/workflows/ci.yml/badge.svg)](https://github.com/RadicalNinja420/ai-alert-triage/actions/workflows/ci.yml)
+
 A local-first LLM agent that triages SIEM alerts the way a careful SOC L1 analyst would. It pulls out the indicators, checks their reputation with read-only tools, maps the activity to MITRE ATT&CK and writes a structured triage report with a ready-to-paste ticket. Every response action it suggests goes into an approval queue. **Nothing is ever executed: a human approves or rejects each proposal, and the decision is logged.**
 
 > **Runs locally.** The LLM runs on [Ollama](https://ollama.com); alert data never goes to a cloud model. Only public indicators (public IPs, external domains, file hashes) are sent for enrichment, and only when they appear in the alert being triaged.
 
-![Streamlit UI: report with verdict, warnings and approval queue](docs/screenshots/ui-report.jpg)
+![The web app: alert queue, triage report and approval queue](docs/screenshots/ui-report.jpg)
 
 ## What it does
 
 1. **Reads** a SIEM-style alert (JSON) and extracts indicators: IPs, domains, URLs, hashes, emails, usernames and hostnames. Each one is marked as either *may be looked up externally* or *never leaves the machine*.
 2. **Investigates** with an Ollama tool-calling loop. The model decides which read-only tools to call: AbuseIPDB IP reputation, VirusTotal domain and file-hash reputation, an offline MITRE ATT&CK lookup and a related-alert search.
 3. **Reports** a validated `TriageReport`: verdict (`true_positive` / `benign` / `needs_investigation`), severity, confidence, summary, enriched IOCs, MITRE techniques, recommended actions and a Markdown ticket.
-4. **Asks a human.** Each recommended action (block IP, disable account, isolate host, escalate…) goes into an approval queue. The analyst approves or rejects it with a note, and the decision is written to an append-only audit log.
+4. **Asks a human.** Each recommended action (block IP, disable account, isolate host, escalate…) goes into an approval queue. The analyst approves or rejects it with a note, and the decision is written to an append-only audit log. Only an analyst can close an alert, by signing off the latest run.
+
+It runs as a local web app (FastAPI + React) with an alert inbox and a live view of the agent's investigation, and as a CLI.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    A[Alert JSON] --> X[IOC extractor<br/>+ private-IP / internal-domain filter]
+    subgraph WEB[Web app: React + TypeScript]
+        direction TB
+        Q[Alert inbox] --> LT[Live agent trace]
+        LT --> AP[Approval queue<br/>approve / reject / sign off]
+    end
+    WEB <-->|"HTTP + Server-Sent Events<br/>localhost only"| API[FastAPI]
+    API --> J[Run worker]
+    J --> X[IOC extractor<br/>+ private-IP / internal-domain filter]
     X --> P[Prompt builder<br/>alert fenced as untrusted data]
     P --> L{{Ollama LLM<br/>local, tool calling}}
     L -- tool calls --> TOOLS
@@ -30,12 +41,10 @@ flowchart LR
         R[Related alerts<br/>local store]
     end
     AB & VT -. mock mode .-> F[(fixtures/)]
-    AB & VT --> C[(SQLite cache<br/>24 h)]
     L -- final JSON --> V[Pydantic validation<br/>1 retry, then fallback]
     V --> RP[TriageReport<br/>IOC enrichment attached by code]
-    RP --> DB[(SQLite run log<br/>replayable)]
-    RP --> UI[Streamlit UI / CLI]
-    UI --> Q[Approval queue] --> AU[(Append-only<br/>audit log)]
+    RP --> DB[(SQLite: cache, runs,<br/>append-only audit log)]
+    API --> DB
 ```
 
 How the pieces divide the work:
@@ -46,21 +55,36 @@ How the pieces divide the work:
 
 ## Setup
 
-Requires Python 3.11+ and [Ollama](https://ollama.com).
+Requires Python 3.11+, [Ollama](https://ollama.com), and Node 18+ to build the web app once.
 
 ```powershell
 # 1. Pull a model that supports tool calling (check "tools" on its Ollama library page)
 ollama pull qwen3          # default (8B, ~5 GB); qwen3:1.7b also works, less accurately
 
-# 2. Install
+# 2. Install the Python package
 uv venv --python 3.11
 uv pip install -e ".[dev]"   # or: python -m venv .venv; pip install -e ".[dev]"
 
-# 3. Optional: configuration and API keys
+# 3. Build the web app (output goes into triage/web, so Node is not needed to run it)
+npm --prefix web ci
+npm --prefix web run build
+
+# 4. Optional: configuration and API keys
 copy .env.example .env     # leave the keys blank to stay in mock mode
 ```
 
 The settings are in [.env.example](.env.example): model and fallback model, context window, limits, internal domains and networks. `.env` is git-ignored.
+
+### With Docker
+
+[docker-compose.yml](docker-compose.yml) starts Ollama, pulls the model and runs the app at http://127.0.0.1:8000. Both ports are published to `127.0.0.1` only.
+
+```powershell
+docker compose up --build                          # default model: qwen3:1.7b
+$env:TRIAGE_MODEL="qwen3"; docker compose up --build   # a bigger model
+```
+
+> The Docker files were written but **not tested yet** (Docker was not available on the development machine). Please open an issue if something is off.
 
 ## Mock mode
 
@@ -73,6 +97,32 @@ With keys, live mode respects the free tiers:
 - **Both:** daily usage is counted in SQLite. Every result is cached for 24 hours. HTTP 429 and other errors come back to the model as typed errors.
 
 ## Usage
+
+### Web app
+
+```powershell
+python -m triage serve          # then open http://127.0.0.1:8000
+```
+
+- **Alert queue (left):** every alert with its status (New, Triaging, Needs review, Closed), verdict and pending actions. Search, filter, **+ Add** to paste a new alert as JSON. Keys: **J/K** to move, **R** to run triage.
+- **Report (middle):** verdict, severity, confidence, warnings and summary, then tabs for the indicators (and whether each may leave the machine), MITRE ATT&CK, the step-by-step agent trace, the ticket and the raw alert.
+- **Approval queue (right):** approve or reject each proposed action, with an optional note. When every action is decided, **Mark reviewed & close** signs off the run; its decisions are then final. Exports: ticket `.md`, report `.json`. Run history lets you open older runs (read-only).
+- **Live trace:** while the agent works, each tool call appears as it happens.
+
+![Live agent trace while the model investigates](docs/screenshots/ui-live-trace.jpg)
+
+The analyst name (top right) is recorded on every decision. It is remembered in this browser only and is **not** authentication: this is a local, single-user tool.
+
+For development, run the API and the Vite dev server (hot reload, proxies `/api` to the API):
+
+```powershell
+python -m triage serve --reload
+npm --prefix web run dev        # http://localhost:5173
+```
+
+The API is documented at http://127.0.0.1:8000/api/docs.
+
+### CLI
 
 ```powershell
 # Triage one alert in the terminal
@@ -87,19 +137,7 @@ python -m triage replay <run-id-prefix> --messages      # include the full LLM c
 
 # Evaluate all labelled samples (mock mode) and write eval/<model>.md
 python -m triage eval -m qwen3:1.7b
-
-# Web UI on http://localhost:8501 (localhost only, Streamlit telemetry off)
-python -m triage ui
 ```
-
-**The UI:**
-
-- **Left side:** pick a sample, paste JSON or reload a logged run. Toggle mock mode, choose the model and enter the analyst name.
-- **Right side:** verdict badge, metrics, warnings and summary, then the **approval queue** (Approve / Reject + note for each action). Tabs show the IOC table with enrichment, the MITRE mapping, a step-by-step **agent trace** (each tool call with its arguments, result and cache hit), the ticket, the audit log and the raw JSON.
-- **Export:** download the ticket as Markdown or the full report as JSON.
-- **Links:** `?run=<id>` links straight to a logged run.
-
-![Approval queue and step-by-step agent trace](docs/screenshots/ui-trace.jpg)
 
 The same report in the terminal (`python -m triage replay <id> --svg docs/screenshots/cli-replay.svg`):
 
@@ -166,7 +204,7 @@ The default model, `qwen3` (8B), has **not** been evaluated yet because it wasn'
 - **Network tools only accept indicators from this alert.** During a run, they accept only values that the extractor pulled from *this* alert and marked external. A value the model invents is refused before any HTTP call, for example a username that looks like a domain (`a.chen`), or a domain built to smuggle data out (`<secret>.attacker.test`).
 - **Requests carry the indicator and nothing else.** Each request is a GET containing one indicator. The raw alert is never sent anywhere except the local Ollama.
 - **Proven by tests.** [tests/test_data_minimisation.py](tests/test_data_minimisation.py) records every request that reaches the HTTP layer. It asserts that no username, internal hostname or private IP ever does, including when the "model" deliberately tries to send them.
-- **No telemetry, local only.** Streamlit's usage telemetry is off, and the UI listens on localhost only.
+- **No telemetry, no CDNs.** The web app uses system fonts and bundles everything it needs; it makes no requests except to its own API.
 
 **Prompt-injection handling**
 
@@ -180,6 +218,17 @@ The default model, `qwen3` (8B), has **not** been evaluated yet because it wasn'
 - The agent can only *propose* actions. No code path executes them.
 - Approve / Reject writes to an append-only audit log (who, when, decision, note). Changing a decision adds a row and never edits history.
 - A decision is only accepted for an action that the logged run actually proposed.
+- **Nothing closes itself.** An alert is closed only when an analyst signs off its latest run, and only after every proposed action has a decision. A report with no actions (a fooled model may propose nothing) still needs that sign-off. After sign-off the run's decisions are final; a new run reopens the alert.
+
+**The local web app**
+
+It has no login, so it is built to be reachable only from your own machine and only by its own page:
+
+- **Bound to `127.0.0.1`**, and requests addressed to any other host name are rejected (`TrustedHost`). This blocks DNS rebinding, where a malicious site points its own domain at your localhost.
+- **CSRF protection.** Every state-changing request must carry an `X-Triage-Client` header. Browsers only send a custom header to another site after a CORS preflight, and CORS allows no other origin, so a malicious page cannot approve actions or start runs through your browser.
+- **Strict Content Security Policy** on the app: scripts only from its own origin, no inline scripts, no framing; plus `nosniff`, `no-referrer` and `X-Frame-Options: DENY`.
+- **Model-written text is never rendered as HTML.** The ticket is shown as Markdown with raw HTML disabled (tested with `<script>` and `<img onerror>`).
+- **Pasted alerts are size-limited** (256 KB) and cannot overwrite the bundled samples.
 
 **Read-only tools**
 
@@ -196,17 +245,23 @@ The default model, `qwen3` (8B), has **not** been evaluated yet because it wasn'
 - **Small models are inconsistent.** At temperature 0, `qwen3:1.7b` still gave different verdicts for the same alert across prompt versions. It also often skips tool calls and passes the wrong argument types. Treat its output as a draft for an analyst, which is the point of the approval queue.
 - **The evaluation is small.** Eight hand-written samples show behaviour; they don't measure real-world accuracy.
 - **Free-text domain matching uses a list of about 45 common TLDs**, to avoid false matches such as `a.chen` or `stage2.ps1`. A domain with an unusual TLD that appears only in free text (not in a URL, email or named field) is missed.
-- **The VirusTotal per-minute limiter is in-process.** The CLI and UI running at the same time could together exceed 4 requests/min. Daily quotas are shared through SQLite.
+- **The VirusTotal per-minute limiter is in-process.** The CLI and the web app running at the same time could together exceed 4 requests/min. Daily quotas are shared through SQLite.
+- **One run at a time.** The web app queues runs in a single worker, because Ollama serves one model call at a time anyway.
 - **The analyst name is free text.** There is no authentication; this is a local, single-user tool.
 - **Timeouts are checked between model calls.** A single slow call is bounded by the HTTP timeout, so the worst case is slightly over 120 seconds.
 
 ## Development
 
 ```powershell
-python -m pytest -q      # ~100 tests: tools (fixtures + mock HTTP), IOC extraction, filters,
-                         # schemas, agent loop (scripted fake Ollama), UI (Streamlit AppTest)
+python -m pytest -q          # 118 tests: tools (fixtures + mock HTTP), IOC extraction, filters,
+                             # schemas, agent loop (scripted fake Ollama), API (incl. security)
 ruff check . ; ruff format --check .
+
+npm --prefix web test        # 33 tests: inbox, report, approval panel, live-trace stream
+npm --prefix web run typecheck
 ```
+
+[CI](.github/workflows/ci.yml) runs all of this on every push and pull request. No test needs Ollama, an API key or the network.
 
 ```
 triage/
@@ -217,11 +272,14 @@ triage/
   ratelimit.py     sliding-window limiter
   tools.py         the functions exposed to the LLM (Ollama builds schemas from the docstrings)
   prompts.py       system prompt, fenced user message, injection detector
-  agent.py         tool-calling loop, validation + retry, fallback, report assembly
-  store.py         SQLite: cache, API usage, run log, approval audit log
+  agent.py         tool-calling loop, validation + retry, fallback, progress events
+  api.py           FastAPI: inbox, runs, live events (SSE), decisions, review, exports
+  store.py         SQLite: cache, API usage, run log, alert inbox, audit log, reviews
   evaluate.py      eval runner and Markdown table
-  cli.py / ui.py   Typer CLI and Streamlit app
+  cli.py           Typer CLI (run, runs, replay, eval, serve)
   data/            bundled MITRE ATT&CK subset (30 techniques)
+  web/             built web app (generated by `npm run build`, not committed)
+web/               React + TypeScript + Tailwind source
 samples/           8 fictional alerts + labels.json
 fixtures/          canned AbuseIPDB / VirusTotal responses (real API shapes)
 eval/              evaluation results per model

@@ -52,6 +52,23 @@ CREATE TABLE IF NOT EXISTS approvals (
     decided_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_approvals_run ON approvals (run_id, action_index);
+-- Analyst sign-off that a run was reviewed: the only way an alert becomes "closed".
+CREATE TABLE IF NOT EXISTS reviews (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id       TEXT NOT NULL REFERENCES runs (run_id),
+    alert_id     TEXT NOT NULL,
+    analyst      TEXT NOT NULL,
+    note         TEXT NOT NULL DEFAULT '',
+    reviewed_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reviews_run ON reviews (run_id);
+-- Alert inbox for the web app: bundled samples plus alerts an analyst pastes in.
+CREATE TABLE IF NOT EXISTS alerts (
+    alert_id     TEXT PRIMARY KEY,
+    source       TEXT NOT NULL CHECK (source IN ('sample', 'pasted')),
+    received_at  TEXT NOT NULL,
+    alert_json   TEXT NOT NULL
+);
 """
 
 
@@ -156,12 +173,18 @@ class Store:
             "report": TriageReport.model_validate_json(report_json),
         }
 
-    def list_runs(self, limit: int = 20) -> list[dict[str, Any]]:
+    def list_runs(self, limit: int = 20, alert_id: str | None = None) -> list[dict[str, Any]]:
+        query = (
+            "SELECT run_id, alert_id, created_at, model, mock_mode, verdict, severity, "
+            "needs_review FROM runs"
+        )
+        params: tuple[Any, ...] = ()
+        if alert_id is not None:
+            query += " WHERE alert_id = ?"
+            params = (alert_id,)
         with self._lock:
             rows = self._conn.execute(
-                "SELECT run_id, alert_id, created_at, model, mock_mode, verdict, severity, "
-                "needs_review FROM runs ORDER BY created_at DESC LIMIT ?",
-                (limit,),
+                query + " ORDER BY created_at DESC LIMIT ?", (*params, limit)
             ).fetchall()
         keys = (
             "run_id",
@@ -238,5 +261,77 @@ class Store:
                 analyst=r[6],
                 decided_at=datetime.fromisoformat(r[7]),
             )
+            for r in rows
+        ]
+
+    # ----------------------------------------------------------------- reviews
+
+    def record_review(self, run_id: str, alert_id: str, analyst: str, note: str = "") -> dict:
+        """Append an analyst sign-off for a run (append-only, like the decision log)."""
+        review = {
+            "run_id": run_id,
+            "alert_id": alert_id,
+            "analyst": analyst,
+            "note": note,
+            "reviewed_at": datetime.now(UTC).isoformat(),
+        }
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO reviews (run_id, alert_id, analyst, note, reviewed_at) "
+                "VALUES (:run_id, :alert_id, :analyst, :note, :reviewed_at)",
+                review,
+            )
+            self._conn.commit()
+        return review
+
+    def get_review(self, run_id: str) -> dict | None:
+        """The latest sign-off for a run, if any."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT run_id, alert_id, analyst, note, reviewed_at FROM reviews "
+                "WHERE run_id = ? ORDER BY id DESC LIMIT 1",
+                (run_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        keys = ("run_id", "alert_id", "analyst", "note", "reviewed_at")
+        return dict(zip(keys, row, strict=True))
+
+    # ------------------------------------------------------------------ alerts
+
+    def add_alert(self, alert: dict[str, Any], source: str, replace: bool = False) -> bool:
+        """Add an alert to the inbox. Returns False if the ID exists and ``replace`` is off."""
+        verb = "INSERT OR REPLACE" if replace else "INSERT OR IGNORE"
+        with self._lock:
+            cur = self._conn.execute(
+                f"{verb} INTO alerts (alert_id, source, received_at, alert_json) "
+                "VALUES (?, ?, ?, ?)",
+                (
+                    alert["alert_id"],
+                    source,
+                    datetime.now(UTC).isoformat(),
+                    json.dumps(alert, ensure_ascii=False),
+                ),
+            )
+            self._conn.commit()
+        return cur.rowcount > 0
+
+    def get_alert(self, alert_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT source, received_at, alert_json FROM alerts WHERE alert_id = ?",
+                (alert_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {"source": row[0], "received_at": row[1], "alert": json.loads(row[2])}
+
+    def list_alerts(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT alert_id, source, received_at, alert_json FROM alerts"
+            ).fetchall()
+        return [
+            {"alert_id": r[0], "source": r[1], "received_at": r[2], "alert": json.loads(r[3])}
             for r in rows
         ]
