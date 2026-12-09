@@ -274,18 +274,36 @@ def evaluate(
 
 
 @app.command()
-def ui(port: Annotated[int, typer.Option(help="Port for the local web UI.")] = 8501) -> None:
-    """Open the Streamlit UI (localhost only, no usage telemetry)."""
-    import subprocess
-    import sys
+def serve(
+    port: Annotated[int, typer.Option(help="Port for the local API / web app.")] = 8000,
+    host: Annotated[
+        str, typer.Option(help="Interface to bind. Keep 127.0.0.1 unless inside a container.")
+    ] = "127.0.0.1",
+    reload: Annotated[bool, typer.Option(help="Auto-reload on code changes (dev).")] = False,
+) -> None:
+    """Start the web app and API: open http://127.0.0.1:<port> (API docs at /api/docs)."""
+    import uvicorn
 
-    app_path = Path(__file__).with_name("ui.py")
-    cmd = [
-        sys.executable, "-m", "streamlit", "run", str(app_path),
-        "--server.address=localhost", f"--server.port={port}",
-        "--browser.gatherUsageStats=false",
-    ]  # fmt: skip
-    raise typer.Exit(subprocess.call(cmd))
+    from triage.api import WEB_DIR
+
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        console.print(
+            f"[yellow]Binding to {host}: only do this inside a container whose port is published "
+            "to 127.0.0.1. The app has no login.[/]"
+        )
+    built = (WEB_DIR / "index.html").is_file()
+    console.print(
+        f"[bold]AI Alert Triage[/] on [link]http://127.0.0.1:{port}[/link]  ·  "
+        f"API docs /api/docs  ·  {'web app built' if built else '[yellow]web app not built[/]'}"
+    )
+    uvicorn.run(
+        "triage.api:create_app",
+        factory=True,
+        host=host,
+        port=port,
+        reload=reload,
+        log_level="info",
+    )
 
 
 if __name__ == "__main__":

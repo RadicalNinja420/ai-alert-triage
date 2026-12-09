@@ -27,3 +27,9 @@ Thumbs.db
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Web app
+web/node_modules/
+web/dist/
+triage/web/
+web/*.tsbuildinfo

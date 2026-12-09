@@ -62,6 +62,9 @@ class ChatClient(Protocol):
     def show(self, model: str) -> Any: ...
 
 
+EventCallback = Callable[[dict[str, Any]], None]
+
+
 class AgentFailure(Exception):
     """The run cannot produce a model decision; a fallback report is returned instead."""
 
@@ -204,10 +207,21 @@ class TriageAgent:
             host=settings.ollama_host, timeout=settings.agent_timeout_seconds
         )
         self._clock = clock
+        self._on_event: EventCallback | None = None
 
-    def run(self, alert: dict[str, Any]) -> TriageReport:
-        """Triage one alert. Raises only if the alert itself is malformed."""
+    def run(
+        self,
+        alert: dict[str, Any],
+        run_id: str | None = None,
+        on_event: EventCallback | None = None,
+    ) -> TriageReport:
+        """Triage one alert. Raises only if the alert itself is malformed.
+
+        ``on_event`` receives progress events (``model``, ``llm_call``, ``tool_call``,
+        ``retry``) as they happen, e.g. to stream the agent trace to a UI.
+        """
         alert_id = Alert.model_validate(alert).alert_id
+        self._on_event = on_event
         start = self._clock()
         deadline = start + self.settings.agent_timeout_seconds
         iocs = extract_iocs(alert, self.settings)
@@ -236,6 +250,7 @@ class TriageAgent:
         try:
             model, think, model_warnings = resolve_model(self.client, self.settings)
             warnings.extend(model_warnings)
+            self._emit({"type": "model", "model": model})
             decision = self._converse(model, think, messages, tools, trace, deadline, warnings)
         except AgentFailure as exc:
             decision, needs_review = fallback_decision(alert, str(exc)), True
@@ -251,7 +266,7 @@ class TriageAgent:
             )
 
         report = TriageReport(
-            run_id=uuid.uuid4().hex,
+            run_id=run_id or uuid.uuid4().hex,
             alert_id=alert_id,
             **decision.model_dump(),
             iocs=attach_enrichment(iocs, trace),
@@ -296,6 +311,7 @@ class TriageAgent:
         while True:
             self._check_deadline(deadline)
             offer_tools = len(trace) < budget
+            self._emit({"type": "llm_call", "purpose": "investigate", "tools_offered": offer_tools})
             response = self._chat(model, messages, think, tools if offer_tools else None)
             msg = response.message
             messages.append(_assistant_dict(msg))
@@ -316,17 +332,17 @@ class TriageAgent:
                 else:
                     t0 = self._clock()
                     result = call_tool(tools, name, args)
-                    trace.append(
-                        ToolCallRecord(
-                            step=len(trace) + 1,
-                            tool=name,
-                            arguments=args,
-                            result=result.model_dump(mode="json"),
-                            ok=getattr(result, "kind", "") != "error",
-                            cached=bool(getattr(result, "cached", False)),
-                            duration_ms=round((self._clock() - t0) * 1000, 1),
-                        )
+                    record = ToolCallRecord(
+                        step=len(trace) + 1,
+                        tool=name,
+                        arguments=args,
+                        result=result.model_dump(mode="json"),
+                        ok=getattr(result, "kind", "") != "error",
+                        cached=bool(getattr(result, "cached", False)),
+                        duration_ms=round((self._clock() - t0) * 1000, 1),
                     )
+                    trace.append(record)
+                    self._emit({"type": "tool_call", "record": record.model_dump(mode="json")})
                 messages.append(
                     {
                         "role": "tool",
@@ -345,6 +361,7 @@ class TriageAgent:
         except ValueError as first_error:
             # One retry: show the model what was wrong and force the schema.
             self._check_deadline(deadline)
+            self._emit({"type": "retry", "reason": _error_for_model(first_error)[:300]})
             messages.append(
                 {
                     "role": "user",
@@ -386,6 +403,15 @@ class TriageAgent:
         if fmt is not None:
             kwargs["format"] = fmt
         return self.client.chat(**kwargs)
+
+    def _emit(self, event: dict[str, Any]) -> None:
+        """Send a progress event. A failing listener must never break the triage."""
+        if self._on_event is None:
+            return
+        try:
+            self._on_event(event)
+        except Exception:  # noqa: BLE001
+            self._on_event = None
 
     def _check_deadline(self, deadline: float) -> None:
         if self._clock() > deadline:

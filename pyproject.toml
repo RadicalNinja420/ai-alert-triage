@@ -15,7 +15,8 @@ dependencies = [
     "pydantic>=2.7",
     "python-dotenv>=1.0",
     "typer>=0.12",
-    "streamlit>=1.36",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
 ]
 
 [project.scripts]
@@ -28,7 +29,7 @@ dev = ["pytest>=8", "ruff>=0.5"]
 include = ["triage*"]
 
 [tool.setuptools.package-data]
-triage = ["data/*.json"]
+triage = ["data/*.json", "web/*", "web/assets/*"]
 
 [tool.ruff]
 line-length = 100
@@ -43,3 +44,4 @@ ignore = ["ANN401"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
