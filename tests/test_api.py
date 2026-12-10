@@ -115,7 +115,7 @@ def test_unknown_alert_404(make_client):
 
 def test_run_lifecycle_and_live_events(make_client):
     script = [
-        reply(tool_calls=[tool_call("check_ip_reputation", ip="203.0.113.45")]),
+        reply(tool_calls=[tool_call("lookup_mitre_technique", technique_id="T1110.001")]),
         reply(json.dumps(GOOD)),
     ]
     c = make_client(scripted_factory(script))
@@ -124,17 +124,26 @@ def test_run_lifecycle_and_live_events(make_client):
     status = c.get(f"/api/runs/{run_id}").json()
     assert status["status"] == "done"
     assert status["report"]["run_id"] == run_id
-    assert status["report"]["tool_calls_made"] == 1
+    # pre mode: code looked up the IP (reputation + related alerts) before the model ran,
+    # then the model made one MITRE lookup.
+    assert [r["by"] for r in status["report"]["trace"]] == ["pipeline", "pipeline", "model"]
+    assert status["report"]["enrichment_status"] == "complete"
 
     with c.stream("GET", f"/api/runs/{run_id}/events") as resp:
         assert resp.headers["content-type"].startswith("text/event-stream")
         body = "".join(resp.iter_text())
     events = [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
     types = [e["type"] for e in events]
-    assert types[:3] == ["status", "status", "model"]
-    assert "tool_call" in types and "llm_call" in types and types[-1] == "done"
-    tool = next(e for e in events if e["type"] == "tool_call")
-    assert tool["record"]["tool"] == "check_ip_reputation" and tool["record"]["ok"]
+    assert types[:2] == ["status", "status"] and types[-1] == "done"
+    # Deterministic lookups stream first, then the model is picked and called.
+    assert types.index("tool_call") < types.index("model") < types.index("llm_call")
+    calls = [e["record"] for e in events if e["type"] == "tool_call"]
+    assert [(c["tool"], c["by"]) for c in calls] == [
+        ("check_ip_reputation", "pipeline"),
+        ("get_related_alerts", "pipeline"),
+        ("lookup_mitre_technique", "model"),
+    ]
+    assert all(c["ok"] for c in calls)
     assert [e["seq"] for e in events] == list(range(len(events)))
 
 

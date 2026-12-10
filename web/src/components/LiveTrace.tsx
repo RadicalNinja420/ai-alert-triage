@@ -27,7 +27,8 @@ export function LiveTrace({ live, maxToolCalls = 8 }: Props) {
         <span className="text-xs text-slate-500">{elapsed}s</span>
         {live.model && <span className="font-mono text-xs text-slate-500">{live.model}</span>}
         <span className="ml-auto text-xs text-slate-500">
-          {live.steps.length} / {maxToolCalls} tool calls
+          {live.steps.filter((s) => s.by === "pipeline").length} lookups by code ·{" "}
+          {live.steps.filter((s) => s.by !== "pipeline").length} / {maxToolCalls} by model
         </span>
       </header>
 
@@ -44,6 +45,14 @@ export function LiveTrace({ live, maxToolCalls = 8 }: Props) {
             )}
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-2">
+                <span
+                  className={clsx(
+                    "rounded px-1 text-[10px] font-semibold uppercase",
+                    s.by === "pipeline" ? "bg-emerald-500/15 text-emerald-300" : "bg-violet-500/15 text-violet-300",
+                  )}
+                >
+                  {s.by === "pipeline" ? "code" : "model"}
+                </span>
                 <span className="mono text-sky-300">{s.tool}</span>
                 <span className="mono truncate text-slate-500">
                   {Object.values(s.arguments).map(String).join(", ")}

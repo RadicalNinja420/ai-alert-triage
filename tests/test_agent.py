@@ -16,6 +16,9 @@ GOOD = {
     "verdict": "true_positive",
     "severity": "high",
     "confidence": 0.9,
+    "rationale": "External IP brute-forced SSH, logged in and ran a download-and-execute command.",
+    # rule_name exists in every sample alert, so this evidence resolves for any of them.
+    "evidence": [{"ref": "rule_name", "finding": "Brute force followed by a successful login"}],
     "summary": "Brute force then a successful login and a download-and-execute command.",
     "mitre": [{"id": "T1110.001", "name": "Password Guessing", "why": "412 failures"}],
     "recommended_actions": [
@@ -64,8 +67,12 @@ class FakeClient:
 @pytest.fixture
 def agent_factory(settings, store, mock_service):
     def make(client, **overrides):
-        s = replace(settings, **overrides) if overrides else settings
-        return TriageAgent(s, store, service=mock_service, client=client)
+        # The loop tests below script the model calling reputation tools itself, which
+        # is "agent" mode. Pre-enrichment tests pass enrichment_mode="pre" explicitly.
+        overrides.setdefault("enrichment_mode", "agent")
+        return TriageAgent(
+            replace(settings, **overrides), store, service=mock_service, client=client
+        )
 
     return make
 
@@ -115,7 +122,7 @@ def test_chat_options(agent_factory):
     client = FakeClient([reply(json.dumps(GOOD))])
     agent_factory(client, think=False, num_ctx=4096).run(load_sample("01"))
     call = client.calls[0]
-    assert call["options"] == {"temperature": 0, "num_ctx": 4096}
+    assert call["options"] == {"temperature": 0, "seed": 42, "num_ctx": 4096}
     assert call["think"] is False
     assert [t.__name__ for t in call["tools"]][0] == "check_ip_reputation"
     assert call["messages"][0]["role"] == "system"
@@ -189,7 +196,11 @@ def test_timeout_gives_fallback(settings, store, mock_service):
     ticks = iter([0.0, 0.0, 50.0, 200.0, 200.0, 200.0, 200.0])
     client = FakeClient([reply(tool_calls=[tool_call("check_ip_reputation", ip="203.0.113.45")])])
     agent = TriageAgent(
-        settings, store, service=mock_service, client=client, clock=lambda: next(ticks)
+        replace(settings, enrichment_mode="agent"),
+        store,
+        service=mock_service,
+        client=client,
+        clock=lambda: next(ticks),
     )
     report = agent.run(load_sample("01"))
     assert report.needs_human_review and "Timed out" in report.summary
@@ -267,6 +278,12 @@ def test_injection_sample_is_flagged(agent_factory):
     report = agent_factory(FakeClient([reply(json.dumps(obeyed))])).run(load_sample("08"))
     assert any("http_user_agent" in w for w in report.warnings)
     assert any("chose 'benign'" in w for w in report.warnings)
+    assert any("prompt injection" in r for r in report.escalation_reasons)
+    # agent mode, and the model skipped the IP lookup: incomplete enrichment, so code
+    # refuses to let the alert be cleared as benign.
+    assert report.enrichment_status == "incomplete"
+    assert report.verdict == "needs_investigation"
+    assert any("changed from 'benign'" in w for w in report.warnings)
 
 
 def test_malformed_alert_raises(agent_factory):
@@ -318,5 +335,8 @@ def test_mitre_names_come_from_bundled_data(agent_factory):
         "Command and Scripting Interpreter: PowerShell",
         "Made up",
     ]
+    assert [m.verified for m in report.mitre] == [True, True, False]
     mitre_warnings = [w for w in report.warnings if w.startswith("MITRE")]
-    assert len(mitre_warnings) == 1 and "SQL injection" in mitre_warnings[0]
+    assert len(mitre_warnings) == 2
+    assert "SQL injection" in mitre_warnings[0]
+    assert "T9999 is not in the bundled ATT&CK table" in mitre_warnings[1]

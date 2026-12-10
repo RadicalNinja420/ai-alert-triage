@@ -154,6 +154,15 @@ export interface MitreMapping {
   id: string;
   name: string;
   why: string;
+  /** Set by code: the ID exists in the bundled ATT&CK table. */
+  verified: boolean;
+}
+
+export interface Evidence {
+  ref: string;
+  finding: string;
+  /** Set by code after checking the ref really exists in this alert. */
+  kind: "indicator" | "alert_field" | "unresolved";
 }
 
 export interface RecommendedAction {
@@ -170,6 +179,8 @@ export interface ToolCallRecord {
   ok: boolean;
   cached: boolean;
   duration_ms: number;
+  /** pipeline: deterministic lookup by code before the model ran. */
+  by: "pipeline" | "model";
 }
 
 export interface TriageReport {
@@ -178,6 +189,8 @@ export interface TriageReport {
   verdict: Verdict;
   severity: Severity;
   confidence: number;
+  rationale: string;
+  evidence: Evidence[];
   summary: string;
   iocs: IOC[];
   mitre: MitreMapping[];
@@ -190,6 +203,13 @@ export interface TriageReport {
   duration_seconds: number;
   needs_human_review: boolean;
   warnings: string[];
+  escalation_reasons: string[];
+  enrichment_status: "complete" | "incomplete" | "not_applicable" | "not_attempted";
+  enrichment_mode: "pre" | "agent";
+  prompt_version: string;
+  model_digest: string | null;
+  seed: number | null;
+  alert_sha256: string | null;
   created_at: string;
 }
 

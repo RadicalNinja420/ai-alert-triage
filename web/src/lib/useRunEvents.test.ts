@@ -23,6 +23,7 @@ const step = (n: number): ToolCallRecord => ({
   ok: true,
   cached: false,
   duration_ms: 3,
+  by: "model",
 });
 
 describe("liveRunReducer", () => {
