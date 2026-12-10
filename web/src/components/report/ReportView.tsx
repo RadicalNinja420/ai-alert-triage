@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { AlertTriangle, Clock, Cpu, FlaskConical, Wrench } from "lucide-react";
+import { AlertTriangle, Clock, Cpu, FileCode2, FlaskConical, ShieldAlert, Wrench } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { TriageReport } from "../../api/types";
 import { utcStamp } from "../../lib/format";
@@ -33,6 +33,22 @@ export function ReportView({ report, alert }: Props) {
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           Automated triage did not complete. This is a fallback report: triage this alert manually.
         </div>
+      )}
+
+      {report.escalation_reasons.length > 0 && (
+        <section
+          aria-label="Escalated to a human"
+          className="rounded-lg border border-orange-500/40 bg-orange-500/10 p-3 text-sm text-orange-100"
+        >
+          <div className="flex items-center gap-2 font-semibold text-orange-200">
+            <ShieldAlert className="h-4 w-4 shrink-0" /> Escalated to a human: do not rely on this verdict alone
+          </div>
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-6 text-orange-100/90">
+            {report.escalation_reasons.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {/* Verdict strip */}
@@ -78,6 +94,13 @@ export function ReportView({ report, alert }: Props) {
         )}
         <span>{utcStamp(report.created_at)}</span>
         <span className="font-mono">run {report.run_id.slice(0, 12)}</span>
+        <span
+          className="inline-flex items-center gap-1"
+          title={`Prompt ${report.prompt_version}, seed ${report.seed ?? "-"}, model digest ${report.model_digest ?? "unknown"}`}
+        >
+          <FileCode2 className="h-3.5 w-3.5" />
+          {report.prompt_version} · {report.enrichment_mode === "pre" ? "lookups by code" : "lookups by model"}
+        </span>
       </div>
 
       {report.warnings.length > 0 && (
@@ -95,8 +118,29 @@ export function ReportView({ report, alert }: Props) {
       )}
 
       <section>
-        <h3 className="label mb-1.5">Summary</h3>
-        <p className="text-[15px] leading-relaxed text-slate-200">{report.summary}</p>
+        <h3 className="label mb-1.5">Rationale</h3>
+        <p className="text-[15px] font-medium leading-relaxed text-slate-100">
+          {report.rationale || report.summary}
+        </p>
+        {report.evidence.length > 0 && (
+          <ul aria-label="Evidence" className="mt-2 space-y-1">
+            {report.evidence.map((e, i) => (
+              <li key={i} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                <span
+                  className={clsx(
+                    "rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase",
+                    e.kind === "indicator" ? "bg-accent/15 text-sky-300" : "bg-ink-700 text-slate-400",
+                  )}
+                >
+                  {e.kind === "indicator" ? "indicator" : "alert field"}
+                </span>
+                <span className="mono text-slate-200">{e.ref}</span>
+                <span className="text-slate-400">{e.finding}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {report.rationale && <p className="mt-3 text-sm leading-relaxed text-slate-400">{report.summary}</p>}
       </section>
 
       <section>

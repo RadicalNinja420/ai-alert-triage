@@ -21,6 +21,8 @@ GOOD = {
     "verdict": "true_positive",
     "severity": "high",
     "confidence": 0.9,
+    "rationale": "Brute force then a successful login from a known-bad IP.",
+    "evidence": [{"ref": "203.0.113.45", "finding": "AbuseIPDB score 100"}],
     "summary": "Brute force then successful login.",
     "mitre": [{"id": "T1110.001", "name": "Password Guessing", "why": "412 failures"}],
     "recommended_actions": [{"action": "block_ip", "target": "203.0.113.45", "reason": "attacker"}],

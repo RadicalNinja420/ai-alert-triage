@@ -44,10 +44,26 @@ MockOpt = Annotated[
     ),
 ]
 ModelOpt = Annotated[str | None, typer.Option("--model", "-m", help="Override TRIAGE_MODEL.")]
+ModeOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--mode",
+        help="pre: code looks up all indicators first (default). agent: the model chooses.",
+    ),
+]
 
 
-def _settings(mock: bool | None, model: str | None = None) -> Settings:
+def _store() -> Store:
     settings = load_settings()
+    return Store(settings.db_path, settings.audit_path)
+
+
+def _settings(mock: bool | None, model: str | None = None, mode: str | None = None) -> Settings:
+    settings = load_settings()
+    if mode is not None:
+        if mode not in ("pre", "agent"):
+            raise typer.BadParameter("--mode must be 'pre' or 'agent'.")
+        settings = settings.with_mode(mode)  # type: ignore[arg-type]
     if mock is not None:
         settings = settings.with_mock(mock)
     if model:
@@ -142,14 +158,15 @@ def run(
     alert_file: Annotated[Path, typer.Argument(help="Path to an alert JSON file.")],
     mock: MockOpt = None,
     model: ModelOpt = None,
+    mode: ModeOpt = None,
     as_json: Annotated[bool, typer.Option("--json", help="Print the report as JSON.")] = False,
 ) -> None:
     """Triage one alert with the local LLM agent."""
     from triage.agent import TriageAgent  # imported lazily so `--help` stays fast
 
-    settings = _settings(mock, model)
+    settings = _settings(mock, model, mode)
     alert = load_alert(alert_file)
-    store = Store(settings.db_path)
+    store = Store(settings.db_path, settings.audit_path)
     try:
         if not as_json:
             console.print(
@@ -173,7 +190,7 @@ def run(
 @app.command("runs")
 def list_runs(limit: Annotated[int, typer.Option(help="How many runs to show.")] = 20) -> None:
     """List recent logged runs."""
-    store = Store(load_settings().db_path)
+    store = _store()
     rows = store.list_runs(limit)
     store.close()
     t = Table(title="Recent runs", title_justify="left")
@@ -205,7 +222,7 @@ def replay(
 ) -> None:
     """Show a logged run again without calling the LLM."""
     global console
-    store = Store(load_settings().db_path)
+    store = _store()
     run_data = store.get_run(run_id)
     store.close()
     if run_data is None:
@@ -227,6 +244,7 @@ def replay(
 @app.command("eval")
 def evaluate(
     model: ModelOpt = None,
+    mode: ModeOpt = None,
     out: Annotated[
         Path | None,
         typer.Option(help="Where to write the Markdown results (default: eval/<model>.md)."),
@@ -236,8 +254,8 @@ def evaluate(
     from triage.agent import TriageAgent
     from triage.evaluate import accuracy, run_eval, to_markdown
 
-    settings = _settings(mock=True, model=model)
-    store = Store(settings.db_path)
+    settings = _settings(mock=True, model=model, mode=mode)
+    store = Store(settings.db_path, settings.audit_path)
     agent = TriageAgent(settings, store)
     console.print(
         f"[dim]Evaluating {settings.samples_dir.name}/ with {settings.model} "
@@ -251,7 +269,7 @@ def evaluate(
 
     # The model actually used (after fallback) is in the reports; take it from the log.
     used_model = settings.model
-    store = Store(settings.db_path)
+    store = Store(settings.db_path, settings.audit_path)
     first = store.get_run(rows[0].run_id) if rows else None
     store.close()
     if first:
@@ -267,7 +285,10 @@ def evaluate(
     console.print(t)
     console.print(f"Accuracy: {sum(r.match for r in rows)}/{len(rows)} ({accuracy(rows):.0%})")
 
-    out = out or Path("eval") / f"{used_model.replace(':', '_').replace('/', '_')}.md"
+    out = out or Path("eval") / (
+        f"{used_model.replace(':', '_').replace('/', '_')}"
+        f"{'' if settings.enrichment_mode == 'pre' else '_agent'}.md"
+    )
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(to_markdown(rows, used_model), encoding="utf-8")
     console.print(f"[dim]Wrote {out}[/]")
@@ -304,6 +325,28 @@ def serve(
         reload=reload,
         log_level="info",
     )
+
+
+audit_app = typer.Typer(help="The hash-chained JSONL audit trail.", no_args_is_help=True)
+app.add_typer(audit_app, name="audit")
+
+
+@audit_app.command("verify")
+def audit_verify(
+    path: Annotated[
+        Path | None, typer.Argument(help="Audit file (default: TRIAGE_AUDIT_PATH).")
+    ] = None,
+) -> None:
+    """Check that no audit record was changed, reordered or removed."""
+    from triage.audit import verify
+
+    target = path or load_settings().audit_path
+    result = verify(target)
+    if result.ok:
+        console.print(f"[green]OK[/]: {result.records} records, chain intact ({target})")
+        return
+    console.print(f"[red]BROKEN[/] after {result.records} good records: {result.problem}")
+    raise typer.Exit(1)
 
 
 if __name__ == "__main__":

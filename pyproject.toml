@@ -29,7 +29,7 @@ dev = ["pytest>=8", "ruff>=0.5"]
 include = ["triage*"]
 
 [tool.setuptools.package-data]
-triage = ["data/*.json", "web/*", "web/assets/*"]
+triage = ["data/*.json", "prompt_templates/*/*.md", "web/*", "web/assets/*"]
 
 [tool.ruff]
 line-length = 100

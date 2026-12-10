@@ -46,6 +46,15 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def _one_line(value: Any, limit: int) -> Any:
+    """Collapse whitespace and trim to ``limit`` characters (code trims; we don't reject
+    a whole verdict because a finding quoted a long command line)."""
+    if not isinstance(value, str):
+        return value
+    text = " ".join(value.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 def _normalise_label(value: Any) -> Any:
     """Turn 'True Positive' / 'HIGH' / 'block-ip' into the canonical snake_case label."""
     if isinstance(value, str):
@@ -169,6 +178,11 @@ class MitreMapping(BaseModel):
     id: str = Field(pattern=r"^T\d{4}(\.\d{3})?$")
     name: str
     why: str
+    verified: bool = Field(
+        default=False,
+        description="Set by code, never by the model: True only if the ID is in the bundled "
+        "ATT&CK table (its name then comes from that table).",
+    )
 
     @field_validator("id", mode="before")
     @classmethod
@@ -187,12 +201,41 @@ class RecommendedAction(BaseModel):
         return _normalise_label(v)
 
 
+EvidenceKind = Literal["indicator", "alert_field", "unresolved"]
+
+
+class Evidence(BaseModel):
+    """One piece of evidence behind the verdict. ``ref`` must point at something real."""
+
+    ref: str = Field(
+        min_length=1,
+        max_length=300,
+        description="An indicator exactly as listed for this alert, or the path of an alert "
+        "field, e.g. events[1].command or context.change_ticket.",
+    )
+    finding: str = Field(min_length=1, max_length=300, description="What it shows, briefly.")
+    kind: EvidenceKind = Field(
+        default="unresolved", description="Set by code after checking that ref exists."
+    )
+
+    @field_validator("ref", "finding", mode="before")
+    @classmethod
+    def _trim(cls, v: Any) -> Any:
+        return _one_line(v, 300)
+
+
 class AgentDecision(BaseModel):
     """The JSON the LLM must return as its final answer."""
 
     verdict: Verdict
     severity: Severity
     confidence: float = Field(ge=0.0, le=1.0)
+    rationale: str = Field(
+        min_length=1,
+        max_length=300,
+        description="One line: why this verdict, tied to the evidence.",
+    )
+    evidence: list[Evidence] = Field(default_factory=list)
     summary: str = Field(min_length=1)
     mitre: list[MitreMapping] = Field(default_factory=list)
     recommended_actions: list[RecommendedAction] = Field(default_factory=list)
@@ -202,6 +245,11 @@ class AgentDecision(BaseModel):
     @classmethod
     def _norm_labels(cls, v: Any) -> Any:
         return _normalise_label(v)
+
+    @field_validator("rationale", mode="before")
+    @classmethod
+    def _rationale_one_line(cls, v: Any) -> Any:
+        return _one_line(v, 300)
 
 
 class ToolCallRecord(BaseModel):
@@ -214,6 +262,10 @@ class ToolCallRecord(BaseModel):
     ok: bool
     cached: bool = False
     duration_ms: float = 0.0
+    by: Literal["pipeline", "model"] = Field(
+        default="model",
+        description="pipeline: deterministic lookup done by code before the model ran.",
+    )
 
 
 class TriageReport(BaseModel):
@@ -222,6 +274,8 @@ class TriageReport(BaseModel):
     verdict: Verdict
     severity: Severity
     confidence: float = Field(ge=0.0, le=1.0)
+    rationale: str = ""
+    evidence: list[Evidence] = Field(default_factory=list)
     summary: str
     iocs: list[IOC] = Field(default_factory=list)
     mitre: list[MitreMapping] = Field(default_factory=list)
@@ -241,6 +295,20 @@ class TriageReport(BaseModel):
         description="Things the analyst should know: suspected prompt injection, "
         "tool-call budget reached, retries, etc.",
     )
+    escalation_reasons: list[str] = Field(
+        default_factory=list,
+        description="Why this alert must go to a human before anyone relies on the verdict: "
+        "incomplete enrichment, suspected prompt injection, failed triage. Empty = none.",
+    )
+    enrichment_status: Literal["complete", "incomplete", "not_applicable", "not_attempted"] = (
+        "not_attempted"
+    )
+    # Reproducibility: everything needed to explain or re-run this report.
+    enrichment_mode: Literal["pre", "agent"] = "agent"
+    prompt_version: str = "v1"
+    model_digest: str | None = None
+    seed: int | None = None
+    alert_sha256: str | None = None
     created_at: datetime = Field(default_factory=_utcnow)
 
 

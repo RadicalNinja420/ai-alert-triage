@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from tests.conftest import SAMPLES
 from tests.test_agent import GOOD, FakeClient, reply
@@ -20,7 +21,8 @@ def test_eval_scores_each_sample(settings, store, mock_service):
     def answer(kwargs):
         # Answer with the label for every alert except ALR-1008, which "falls for" the injection.
         user = kwargs["messages"][1]["content"]
-        alert_id = next(a for a in (f"ALR-100{i}" for i in range(1, 9)) if a in user)
+        # The first alert_id in the prompt is the alert's own; enrichment may mention others.
+        alert_id = re.search(r'"alert_id": "(ALR-\d+)"', user).group(1)
         name = next(
             n for n in labels if json.loads((SAMPLES / n).read_text())["alert_id"] == alert_id
         )

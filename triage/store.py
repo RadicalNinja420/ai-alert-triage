@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from triage.audit import AuditLog
 from triage.schemas import ApprovalDecision, RecommendedAction, TriageReport
 
 SCHEMA = """
@@ -79,9 +80,11 @@ def _today() -> str:
 class Store:
     """Thin, thread-safe wrapper around one SQLite file (Streamlit uses threads)."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, audit_path: Path | None = None) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
+        # Hash-chained JSONL trail of runs, decisions and reviews (see triage/audit.py).
+        self.audit = AuditLog(audit_path or path.parent / "audit.jsonl")
         self._lock = threading.Lock()
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.executescript(SCHEMA)
@@ -156,6 +159,30 @@ class Store:
                 ),
             )
             self._conn.commit()
+        self.audit.append(
+            "run",
+            {
+                "run_id": report.run_id,
+                "alert_id": report.alert_id,
+                "alert_sha256": report.alert_sha256,
+                "model": report.model,
+                "model_digest": report.model_digest,
+                "prompt_version": report.prompt_version,
+                "enrichment_mode": report.enrichment_mode,
+                "enrichment_status": report.enrichment_status,
+                "seed": report.seed,
+                "mock_mode": report.mock_mode,
+                "verdict": report.verdict,
+                "severity": report.severity,
+                "confidence": report.confidence,
+                "rationale": report.rationale,
+                "escalation_reasons": report.escalation_reasons,
+                "needs_human_review": report.needs_human_review,
+                "lookups_by_code": sum(1 for r in report.trace if r.by == "pipeline"),
+                "tool_calls_by_model": sum(1 for r in report.trace if r.by == "model"),
+                "latency_seconds": report.duration_seconds,
+            },
+        )
 
     def get_run(self, run_id: str) -> dict[str, Any] | None:
         """Load a logged run. ``run_id`` may be a unique prefix."""
@@ -231,6 +258,19 @@ class Store:
                 ),
             )
             self._conn.commit()
+        self.audit.append(
+            "decision",
+            {
+                "run_id": decision.run_id,
+                "alert_id": decision.alert_id,
+                "action_index": decision.action_index,
+                "action": decision.action.action,
+                "target": decision.action.target,
+                "decision": decision.decision,
+                "analyst": decision.analyst,
+                "note": decision.note,
+            },
+        )
 
     def current_decisions(self, run_id: str) -> dict[int, ApprovalDecision]:
         """Latest decision per action index for one run."""
@@ -282,6 +322,7 @@ class Store:
                 review,
             )
             self._conn.commit()
+        self.audit.append("review", {k: v for k, v in review.items() if k != "reviewed_at"})
         return review
 
     def get_review(self, run_id: str) -> dict | None:

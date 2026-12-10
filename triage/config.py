@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
 
@@ -29,6 +30,13 @@ def _env_list(name: str, default: str) -> tuple[str, ...]:
     return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
 
 
+def _mode(value: str) -> Literal["pre", "agent"]:
+    value = value.strip().lower()
+    if value not in ("pre", "agent"):
+        raise ValueError(f"TRIAGE_ENRICHMENT_MODE must be 'pre' or 'agent', not {value!r}.")
+    return value  # type: ignore[return-value]
+
+
 def _env_str(name: str) -> str | None:
     value = os.getenv(name, "").strip()
     return value or None
@@ -43,10 +51,13 @@ class Settings:
     fallback_model: str
     think: bool
     num_ctx: int
+    seed: int
+    enrichment_mode: Literal["pre", "agent"]
     abuseipdb_api_key: str | None
     virustotal_api_key: str | None
     force_mock: bool
     db_path: Path
+    audit_path: Path
     samples_dir: Path
     fixtures_dir: Path
     mitre_path: Path
@@ -66,6 +77,9 @@ class Settings:
     def with_mock(self, mock: bool = True) -> Settings:
         return replace(self, force_mock=mock)
 
+    def with_mode(self, mode: Literal["pre", "agent"]) -> Settings:
+        return replace(self, enrichment_mode=mode)
+
     def with_model(self, model: str) -> Settings:
         return replace(self, model=model)
 
@@ -81,14 +95,17 @@ def load_settings(env_file: Path | None = None) -> Settings:
 
     return Settings(
         ollama_host=os.getenv("OLLAMA_HOST", "http://localhost:11434"),
-        model=os.getenv("TRIAGE_MODEL", "qwen3"),
-        fallback_model=os.getenv("TRIAGE_FALLBACK_MODEL", "llama3.1"),
+        model=os.getenv("TRIAGE_MODEL", "qwen3:1.7b"),
+        fallback_model=os.getenv("TRIAGE_FALLBACK_MODEL", "llama3.2:1b"),
         think=_env_bool("TRIAGE_THINK", False),
         num_ctx=int(os.getenv("TRIAGE_NUM_CTX", "8192")),
+        seed=int(os.getenv("TRIAGE_SEED", "42")),
+        enrichment_mode=_mode(os.getenv("TRIAGE_ENRICHMENT_MODE", "pre")),
         abuseipdb_api_key=_env_str("ABUSEIPDB_API_KEY"),
         virustotal_api_key=_env_str("VIRUSTOTAL_API_KEY"),
         force_mock=_env_bool("TRIAGE_MOCK", False),
         db_path=_path("TRIAGE_DB_PATH", PROJECT_ROOT / "data" / "triage.db"),
+        audit_path=_path("TRIAGE_AUDIT_PATH", PROJECT_ROOT / "data" / "audit.jsonl"),
         samples_dir=_path("TRIAGE_SAMPLES_DIR", PROJECT_ROOT / "samples"),
         fixtures_dir=_path("TRIAGE_FIXTURES_DIR", PROJECT_ROOT / "fixtures"),
         mitre_path=PACKAGE_DATA / "mitre_techniques.json",

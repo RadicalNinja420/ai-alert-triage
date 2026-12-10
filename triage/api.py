@@ -252,7 +252,7 @@ def create_app(
     web_dir: Path | None = WEB_DIR,
 ) -> FastAPI:
     settings = settings or load_settings()
-    store = store or Store(settings.db_path)
+    store = store or Store(settings.db_path, settings.audit_path)
     jobs = JobManager()
     services: dict[bool, EnrichmentService] = {}
     models_cache: dict[str, Any] = {"at": 0.0, "models": []}

@@ -24,6 +24,15 @@ export function TraceList({ trace }: { trace: ToolCallRecord[] }) {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2">
                   <span className="text-xs text-slate-500">#{rec.step}</span>
+                  <span
+                    className={clsx(
+                      "rounded px-1 text-[10px] font-semibold uppercase",
+                      rec.by === "pipeline" ? "bg-emerald-500/15 text-emerald-300" : "bg-violet-500/15 text-violet-300",
+                    )}
+                    title={rec.by === "pipeline" ? "Deterministic lookup done by code" : "Lookup chosen by the model"}
+                  >
+                    {rec.by === "pipeline" ? "code" : "model"}
+                  </span>
                   <span className="mono text-sky-300">{rec.tool}</span>
                   <span className="mono truncate text-slate-400">
                     ({Object.values(rec.arguments).map(String).join(", ")})

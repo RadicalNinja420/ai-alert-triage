@@ -49,3 +49,50 @@ it("never renders raw HTML from the model-written ticket", async () => {
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector("script")).toBeNull();
 });
+
+it("shows escalation reasons, the one-line rationale and resolved evidence", () => {
+  render(
+    <ReportView
+      report={report({
+        escalation_reasons: ["Enrichment incomplete: 203.0.113.45 (rate_limited)"],
+      })}
+      alert={{}}
+    />,
+  );
+  expect(screen.getByLabelText("Escalated to a human")).toHaveTextContent("rate_limited");
+  expect(screen.getByText("External IP brute-forced SSH and logged in.")).toBeInTheDocument();
+  const evidence = screen.getByRole("list", { name: "Evidence" });
+  expect(evidence).toHaveTextContent("indicator203.0.113.45AbuseIPDB score 100");
+  expect(evidence).toHaveTextContent("alert fieldevents[2].command");
+  expect(screen.getByText(/v2-pre · lookups by code/)).toBeInTheDocument();
+});
+
+it("marks MITRE techniques that are not in the bundled table", async () => {
+  const user = userEvent.setup();
+  render(
+    <ReportView
+      report={report({ mitre: [{ id: "T1050", name: "?", why: "x", verified: false }] })}
+      alert={{}}
+    />,
+  );
+  await user.click(screen.getByRole("tab", { name: /MITRE/ }));
+  expect(screen.getByText("unverified")).toBeInTheDocument();
+});
+
+it("never renders HTML from attacker-controlled alert fields", async () => {
+  const user = userEvent.setup();
+  const evil = '<script>alert(1)</script><img src=x onerror="alert(2)">';
+  const { container } = render(
+    <ReportView
+      report={report({
+        evidence: [{ ref: "http_user_agent", finding: evil, kind: "alert_field" }],
+        iocs: [{ type: "url", value: `http://x.test/${evil}`, external: true, enrichment: [] }],
+      })}
+      alert={{ alert_id: "ALR-X", http_user_agent: evil }}
+    />,
+  );
+  await user.click(screen.getByRole("tab", { name: /Raw alert/ }));
+  expect(container.querySelector("script")).toBeNull();
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.textContent).toContain("<script>alert(1)</script>"); // shown as text
+});
